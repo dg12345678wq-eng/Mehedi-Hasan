@@ -1,0 +1,6 @@
+{
+  "name": "EarnVerse BD",
+  "description": "Bangladesh-focused gaming, Bangla educational quiz, examination, XP level progression, referral, and transparent reward ecosystem.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

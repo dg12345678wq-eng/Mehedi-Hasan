@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">EarnVerse BD</string>
+    <string name="app_tagline_bn">খেলুন, শিখুন ও স্বচ্ছ পুরস্কার জিতুন</string>
+    <string name="app_tagline_en">Play, Learn &amp; Earn Transparent Rewards</string>
+    <string name="currency_bdt">৳</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_games">গেমস</string>
+    <string name="nav_quiz">কুইজ</string>
+    <string name="nav_exam">পরীক্ষা</string>
+    <string name="nav_wallet">ওয়ালেট</string>
+    <string name="error_empty_fields">অনুগ্রহ করে সব প্রয়োজনীয় ঘর পূরণ করুন।</string>
+    <string name="error_invalid_email">সঠিক ইমেইল ঠিকানা দিন।</string>
+    <string name="share_invite_chooser">রেফারেল লিংক শেয়ার করুন</string>
+</resources>
