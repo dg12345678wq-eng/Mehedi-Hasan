@@ -13,27 +13,40 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.core.auth.authStateFlow
+import com.example.core.auth.signOutWithCredentialManager
 import com.example.core.i18n.LocalIsBangla
 import com.example.core.i18n.txt
+import com.example.data.local.AppPreferencesState
+import com.example.data.local.EarnVerseDatabase
+import com.example.data.local.UserPreferencesManager
+import com.example.data.remote.EarnVerseFirestoreRepository
+import com.example.data.remote.UiState
 import com.example.ui.components.FloatingStatusBanner
+import com.example.ui.components.GlassStatCard
 import com.example.ui.screens.*
 import com.example.ui.theme.EarnVerseTheme
+import com.example.ui.theme.RoseAlert
 import com.example.ui.viewmodel.EarnVerseViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 object Routes {
-    const val SPLASH = "splash"
-    const val ONBOARDING = "onboarding"
-    const val LOGIN = "login"
-    const val REGISTER = "register"
     const val HOME = "home"
     const val GAMES = "games"
     const val QUIZ = "quiz"
@@ -65,24 +78,114 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val viewModel: EarnVerseViewModel = viewModel()
-            EarnVerseApp(viewModel)
+            EarnVerseRoot()
         }
     }
 }
 
 @Composable
-fun EarnVerseApp(viewModel: EarnVerseViewModel) {
-    val isReady by viewModel.isReady.collectAsStateWithLifecycle()
+fun EarnVerseRoot() {
+    val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
+    val prefsManager = remember(appContext) { UserPreferencesManager(appContext) }
+    val prefs by prefsManager.preferencesFlow.collectAsStateWithLifecycle(initialValue = AppPreferencesState())
+    val scope = rememberCoroutineScope()
+
+    var splashDone by remember { mutableStateOf(false) }
+    val firebaseUser by remember { Firebase.auth.authStateFlow() }
+        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+    // Pre-seed bundled Room question bank in the background immediately so Quiz & Exam tabs open instantly.
+    LaunchedEffect(appContext) {
+        val db = EarnVerseDatabase.getInstance(appContext)
+        val repo = EarnVerseFirestoreRepository(
+            context = appContext,
+            db = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id)),
+            auth = Firebase.auth,
+            localDao = db.dao(),
+            prefs = prefsManager
+        )
+        repo.ensureBundledQuizBankSeeded()
+    }
+
+    CompositionLocalProvider(LocalIsBangla provides prefs.isBangla) {
+        EarnVerseTheme(themeMode = prefs.themeMode) {
+            when {
+                !splashDone -> {
+                    SplashScreen(
+                        onSplashFinished = { splashDone = true }
+                    )
+                }
+                !prefs.hasCompletedOnboarding -> {
+                    OnboardingScreen(
+                        isBangla = prefs.isBangla,
+                        onToggleLanguage = { isBn -> scope.launch { prefsManager.setBanglaLanguage(isBn) } },
+                        onFinish = { scope.launch { prefsManager.setOnboardingDone(true) } }
+                    )
+                }
+                firebaseUser == null -> {
+                    GoogleAuthScreen(
+                        isBangla = prefs.isBangla,
+                        onToggleLanguage = { isBn -> scope.launch { prefsManager.setBanglaLanguage(isBn) } },
+                        onAuthSuccess = { /* authStateFlow advances immediately */ }
+                    )
+                }
+                else -> {
+                    val user = firebaseUser!!
+                    val isOwnerVerified = user.email.equals(EarnVerseFirestoreRepository.OWNER_EMAIL, ignoreCase = true) &&
+                        user.isEmailVerified
+                    key(user.uid) {
+                        AuthenticatedEarnVerseShell(
+                            currentUserId = user.uid,
+                            isOwnerVerified = isOwnerVerified,
+                            prefsManager = prefsManager
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedEarnVerseShell(
+    currentUserId: String,
+    isOwnerVerified: Boolean,
+    prefsManager: UserPreferencesManager
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val viewModel: EarnVerseViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
+                val dbId = app.getString(R.string.firestore_database_id)
+                val firestore = FirebaseFirestore.getInstance(dbId)
+                val localDb = EarnVerseDatabase.getInstance(app)
+                val repo = EarnVerseFirestoreRepository(
+                    context = app,
+                    db = firestore,
+                    auth = Firebase.auth,
+                    localDao = localDb.dao(),
+                    prefs = prefsManager
+                )
+                EarnVerseViewModel(repo, currentUserId, isOwnerVerified)
+            }
+        }
+    )
+
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val activeUserState by viewModel.activeUserState.collectAsStateWithLifecycle()
     val activeUser by viewModel.activeUser.collectAsStateWithLifecycle()
-    val allUsers by viewModel.allUsers.collectAsStateWithLifecycle()
+    val leaderboardUsers by viewModel.leaderboardUsers.collectAsStateWithLifecycle()
+    val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
     val questions by viewModel.questions.collectAsStateWithLifecycle()
     val sessions by viewModel.userSessions.collectAsStateWithLifecycle()
     val quizAttempts by viewModel.quizAttempts.collectAsStateWithLifecycle()
     val examResults by viewModel.examResults.collectAsStateWithLifecycle()
     val userGameScores by viewModel.userGameScores.collectAsStateWithLifecycle()
-    val topGameScores by viewModel.topGameScores.collectAsStateWithLifecycle()
     val transactions by viewModel.walletTransactions.collectAsStateWithLifecycle()
     val referrals by viewModel.referrals.collectAsStateWithLifecycle()
     val withdrawals by viewModel.userWithdrawals.collectAsStateWithLifecycle()
@@ -90,16 +193,15 @@ fun EarnVerseApp(viewModel: EarnVerseViewModel) {
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val userTickets by viewModel.userTickets.collectAsStateWithLifecycle()
     val sponsorPool by viewModel.sponsorPool.collectAsStateWithLifecycle()
+    val rewardSettings by viewModel.rewardSettings.collectAsStateWithLifecycle()
     val adNetworks by viewModel.adNetworks.collectAsStateWithLifecycle()
     val allWithdrawals by viewModel.allWithdrawals.collectAsStateWithLifecycle()
     val allReferrals by viewModel.allReferrals.collectAsStateWithLifecycle()
     val allTickets by viewModel.allTickets.collectAsStateWithLifecycle()
     val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
-    val totalQuizCount by viewModel.totalQuizCount.collectAsStateWithLifecycle()
-    val totalExamCount by viewModel.totalExamCount.collectAsStateWithLifecycle()
-    val totalGameCount by viewModel.totalGameCount.collectAsStateWithLifecycle()
     val banner by viewModel.bannerMessage.collectAsStateWithLifecycle()
     val exportedJson by viewModel.exportedJson.collectAsStateWithLifecycle()
+    val adStatsSummary by viewModel.adStatsSummary.collectAsStateWithLifecycle()
 
     LaunchedEffect(banner) {
         if (banner != null) {
@@ -108,9 +210,16 @@ fun EarnVerseApp(viewModel: EarnVerseViewModel) {
         }
     }
 
+    val effectiveReferralBdt = rewardSettings?.referralRewardBdt ?: prefs.referralRewardBdt
+    val effectiveMinWithdrawalBdt = rewardSettings?.minWithdrawalBdt ?: prefs.minWithdrawalBdt
+    val statsPool = adminUsers.ifEmpty { leaderboardUsers }
+    val totalGameCount = remember(statsPool) { statsPool.sumOf { it.totalGamesPlayed } }
+    val totalQuizCount = remember(statsPool) { statsPool.sumOf { it.totalQuizzesTaken } }
+    val totalExamCount = remember(statsPool) { statsPool.sumOf { it.totalExamsTaken } }
+
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: Routes.SPLASH
+    val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
 
     val topLevelTabs = remember {
         listOf(
@@ -123,169 +232,161 @@ fun EarnVerseApp(viewModel: EarnVerseViewModel) {
     }
     val showMainNav = currentRoute in topLevelTabs.map { it.route } && activeUser != null
 
-    CompositionLocalProvider(LocalIsBangla provides prefs.isBangla) {
-        EarnVerseTheme(themeMode = prefs.themeMode) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val useNavRail = maxWidth >= 680.dp
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavRail = maxWidth >= 680.dp
 
-                Scaffold(
-                    contentWindowInsets = WindowInsets.safeDrawing,
-                    bottomBar = {
-                        if (showMainNav && !useNavRail) {
-                            NavigationBar(
-                                windowInsets = WindowInsets.navigationBars,
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ) {
-                                topLevelTabs.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            navController.navigate(tab.route) {
-                                                popUpTo(Routes.HOME) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
-                                        icon = {
-                                            Icon(
-                                                if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = txt(tab.labelBn, tab.labelEn)
-                                            )
-                                        },
-                                        label = { Text(txt(tab.labelBn, tab.labelEn)) },
-                                        modifier = Modifier.testTag("nav_${tab.route}")
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            bottomBar = {
+                if (showMainNav && !useNavRail) {
+                    NavigationBar(
+                        windowInsets = WindowInsets.navigationBars,
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(Routes.HOME) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = txt(tab.labelBn, tab.labelEn)
                                     )
-                                }
-                            }
+                                },
+                                label = { Text(txt(tab.labelBn, tab.labelEn)) },
+                                modifier = Modifier.testTag("nav_${tab.route}")
+                            )
                         }
                     }
-                ) { innerPadding ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
-                        if (showMainNav && useNavRail) {
-                            NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                topLevelTabs.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationRailItem(
-                                        selected = selected,
-                                        onClick = {
-                                            navController.navigate(tab.route) {
-                                                popUpTo(Routes.HOME) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
-                                        icon = {
-                                            Icon(
-                                                if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = txt(tab.labelBn, tab.labelEn)
-                                            )
-                                        },
-                                        label = { Text(txt(tab.labelBn, tab.labelEn)) }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (showMainNav && useNavRail) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(Routes.HOME) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = txt(tab.labelBn, tab.labelEn)
                                     )
+                                },
+                                label = { Text(txt(tab.labelBn, tab.labelEn)) }
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    val user = activeUser
+                    when {
+                        activeUserState is UiState.Error -> {
+                            val err = (activeUserState as UiState.Error).message
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GlassStatCard(
+                                    modifier = Modifier.widthIn(max = 460.dp),
+                                    borderColor = RoseAlert
+                                ) {
+                                    Text(
+                                        txt("ক্লাউড সিঙ্ক সমস্যা হয়েছে", "Cloud Sync Error"),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = RoseAlert
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(err, style = MaterialTheme.typography.bodySmall)
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = { viewModel.retryInitialization() },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(txt("পুনরায় চেষ্টা করুন", "Retry"))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { signOutWithCredentialManager(context, scope) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(txt("সাইন-আউট", "Sign Out"))
+                                        }
+                                    }
                                 }
                             }
                         }
 
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        user == null -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator()
+                                    Text(
+                                        txt("আপনার ক্লাউড অ্যাকাউন্ট লোড হচ্ছে...", "Syncing your cloud profile..."),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    TextButton(
+                                        onClick = { signOutWithCredentialManager(context, scope) }
+                                    ) {
+                                        Text(txt("অন্য অ্যাকাউন্ট ব্যবহার করুন", "Switch Google Account"))
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
                             NavHost(
                                 navController = navController,
-                                startDestination = Routes.SPLASH,
+                                startDestination = Routes.HOME,
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                composable(Routes.SPLASH) {
-                                    SplashScreen(
-                                        isReady = isReady,
-                                        hasCompletedOnboarding = prefs.hasCompletedOnboarding,
-                                        isLoggedIn = activeUser != null,
-                                        onNavigateNext = { target ->
-                                            navController.navigate(target) {
-                                                popUpTo(Routes.SPLASH) { inclusive = true }
-                                            }
-                                        }
-                                    )
-                                }
-
-                                composable(Routes.ONBOARDING) {
-                                    OnboardingScreen(
-                                        isBangla = prefs.isBangla,
-                                        onToggleLanguage = { viewModel.setLanguageBangla(it) },
-                                        onFinish = {
-                                            viewModel.completeOnboarding()
-                                            navController.navigate(if (activeUser != null) Routes.HOME else Routes.LOGIN) {
-                                                popUpTo(Routes.ONBOARDING) { inclusive = true }
-                                            }
-                                        }
-                                    )
-                                }
-
-                                composable(Routes.LOGIN) {
-                                    LoginScreen(
-                                        isBangla = prefs.isBangla,
-                                        onToggleLanguage = { viewModel.setLanguageBangla(it) },
-                                        onLogin = { id, pass ->
-                                            viewModel.login(id, pass) {
-                                                navController.navigate(Routes.HOME) {
-                                                    popUpTo(Routes.LOGIN) { inclusive = true }
-                                                }
-                                            }
-                                        },
-                                        onResetPassword = { email, newPass ->
-                                            viewModel.resetPassword(email, newPass) {}
-                                        },
-                                        onNavigateRegister = { navController.navigate(Routes.REGISTER) }
-                                    )
-                                }
-
-                                composable(Routes.REGISTER) {
-                                    RegisterScreen(
-                                        onRegister = { u, e, p, ref ->
-                                            viewModel.register(u, e, p, ref) {
-                                                navController.navigate(Routes.HOME) {
-                                                    popUpTo(Routes.LOGIN) { inclusive = true }
-                                                }
-                                            }
-                                        },
-                                        onNavigateLogin = { navController.popBackStack() }
-                                    )
-                                }
-
                                 composable(Routes.HOME) {
-                                    val user = activeUser
-                                    if (user == null) {
-                                        LaunchedEffect(Unit) {
-                                            navController.navigate(Routes.LOGIN) {
-                                                popUpTo(Routes.HOME) { inclusive = true }
-                                            }
-                                        }
-                                    } else {
-                                        HomeDashboardScreen(
-                                            user = user,
-                                            unreadNotifications = notifications.count { !it.isRead },
-                                            onClaimDailyCheckIn = { viewModel.claimDailyCheckIn() },
-                                            onNavigate = { route -> navController.navigate(route) }
-                                        )
-                                    }
+                                    HomeDashboardScreen(
+                                        user = user,
+                                        unreadNotifications = notifications.count { !it.isRead },
+                                        onClaimDailyCheckIn = { viewModel.claimDailyCheckIn() },
+                                        onNavigate = { route -> navController.navigate(route) }
+                                    )
                                 }
 
                                 composable(Routes.GAMES) {
-                                    activeUser?.let { user ->
-                                        GameCenterScreen(
-                                            user = user,
-                                            recentScores = userGameScores,
-                                            onRecordGame = { gt, map, sc, coins, st, sec ->
-                                                viewModel.recordGameResult(gt, map, sc, coins, st, sec)
-                                            },
-                                            onBuyUpgrade = { cost, lBn, lEn, ok ->
-                                                viewModel.buyGameUpgrade(cost, lBn, lEn, ok)
-                                            }
-                                        )
-                                    }
+                                    GameCenterScreen(
+                                        user = user,
+                                        recentScores = userGameScores,
+                                        onRecordGame = { gt, map, sc, coins, st, sec ->
+                                            viewModel.recordGameResult(gt, map, sc, coins, st, sec)
+                                        },
+                                        onBuyUpgrade = { cost, lBn, lEn, ok ->
+                                            viewModel.buyGameUpgrade(cost, lBn, lEn, ok)
+                                        }
+                                    )
                                 }
 
                                 composable(Routes.QUIZ) {
@@ -310,88 +411,69 @@ fun EarnVerseApp(viewModel: EarnVerseViewModel) {
                                 }
 
                                 composable(Routes.WALLET) {
-                                    activeUser?.let { user ->
-                                        RewardWalletScreen(
-                                            user = user,
-                                            transactions = transactions,
-                                            sponsorPool = sponsorPool,
-                                            onNavigateWithdrawal = { navController.navigate(Routes.WITHDRAWAL) }
-                                        )
-                                    }
+                                    RewardWalletScreen(
+                                        user = user,
+                                        transactions = transactions,
+                                        sponsorPool = sponsorPool,
+                                        onNavigateWithdrawal = { navController.navigate(Routes.WITHDRAWAL) }
+                                    )
                                 }
 
                                 composable(Routes.LEVELS) {
-                                    activeUser?.let { user ->
-                                        LevelCenterScreen(user = user, onBack = { navController.popBackStack() })
-                                    }
+                                    LevelCenterScreen(user = user, onBack = { navController.popBackStack() })
                                 }
 
                                 composable(Routes.LEADERBOARD) {
-                                    activeUser?.let { user ->
-                                        LeaderboardScreen(
-                                            currentUser = user,
-                                            allUsers = allUsers,
-                                            topGameScores = topGameScores,
-                                            allReferrals = allReferrals,
-                                            onUpdatePublicAlias = { alias, av -> viewModel.updateProfile(alias, av) },
-                                            onBack = { navController.popBackStack() }
-                                        )
-                                    }
+                                    LeaderboardScreen(
+                                        currentUser = user,
+                                        allUsers = leaderboardUsers,
+                                        topGameScores = userGameScores,
+                                        allReferrals = referrals,
+                                        onUpdatePublicAlias = { alias, av -> viewModel.updateProfile(alias, av) },
+                                        onBack = { navController.popBackStack() }
+                                    )
                                 }
 
                                 composable(Routes.REFERRAL) {
-                                    activeUser?.let { user ->
-                                        ReferralCenterScreen(
-                                            user = user,
-                                            referrals = referrals,
-                                            referralRewardBdt = prefs.referralRewardBdt,
-                                            onCopyNotice = { viewModel.showBanner(it) },
-                                            onBack = { navController.popBackStack() }
-                                        )
-                                    }
+                                    ReferralCenterScreen(
+                                        user = user,
+                                        referrals = referrals,
+                                        referralRewardBdt = effectiveReferralBdt,
+                                        onApplyReferralCode = { code -> viewModel.applyReferralCode(code) },
+                                        onCopyNotice = { viewModel.showBanner(it) },
+                                        onBack = { navController.popBackStack() }
+                                    )
                                 }
 
                                 composable(Routes.WITHDRAWAL) {
-                                    activeUser?.let { user ->
-                                        WithdrawalCenterScreen(
-                                            user = user,
-                                            minWithdrawalBdt = prefs.minWithdrawalBdt,
-                                            withdrawals = withdrawals,
-                                            onSubmitWithdrawal = { m, acc, amt -> viewModel.requestWithdrawal(m, acc, amt) },
-                                            onBack = { navController.popBackStack() }
-                                        )
-                                    }
+                                    WithdrawalCenterScreen(
+                                        user = user,
+                                        minWithdrawalBdt = effectiveMinWithdrawalBdt,
+                                        withdrawals = withdrawals,
+                                        onSubmitWithdrawal = { m, acc, amt -> viewModel.requestWithdrawal(m, acc, amt) },
+                                        onBack = { navController.popBackStack() }
+                                    )
                                 }
 
                                 composable(Routes.PROFILE) {
-                                    activeUser?.let { user ->
-                                        UserProfileScreen(
-                                            user = user,
-                                            sessions = sessions,
-                                            achievements = achievements,
-                                            referralCount = referrals.size,
-                                            exportedJson = exportedJson,
-                                            onSelectAvatar = { av -> viewModel.updateProfile(user.publicAlias, av) },
-                                            onRevokeSession = { sid -> viewModel.revokeSession(sid) },
-                                            onExportData = { viewModel.exportMyData() },
-                                            onClearExport = { viewModel.clearExportedJson() },
-                                            onLogout = {
-                                                viewModel.logout {
-                                                    navController.navigate(Routes.LOGIN) {
-                                                        popUpTo(0) { inclusive = true }
-                                                    }
-                                                }
-                                            },
-                                            onDeleteAccount = {
-                                                viewModel.deleteAccount {
-                                                    navController.navigate(Routes.REGISTER) {
-                                                        popUpTo(0) { inclusive = true }
-                                                    }
-                                                }
-                                            },
-                                            onBack = { navController.popBackStack() }
-                                        )
-                                    }
+                                    UserProfileScreen(
+                                        user = user,
+                                        sessions = sessions,
+                                        achievements = achievements,
+                                        referralCount = referrals.size,
+                                        exportedJson = exportedJson,
+                                        onSelectAvatar = { av -> viewModel.updateProfile(user.publicAlias, av) },
+                                        onRevokeSession = { sid -> viewModel.revokeSession(sid) },
+                                        onExportData = { viewModel.exportMyData() },
+                                        onClearExport = { viewModel.clearExportedJson() },
+                                        onLogout = { signOutWithCredentialManager(context, scope) },
+                                        onDeleteAccount = {
+                                            viewModel.deleteAccount {
+                                                signOutWithCredentialManager(context, scope)
+                                            }
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
                                 }
 
                                 composable(Routes.ACHIEVEMENTS) {
@@ -407,7 +489,9 @@ fun EarnVerseApp(viewModel: EarnVerseViewModel) {
                                         prefs = prefs,
                                         onMarkRead = { viewModel.markNotificationRead(it) },
                                         onMarkAllRead = { viewModel.markAllNotificationsRead() },
-                                        onUpdateNotifPrefs = { q, e, l, r, s -> viewModel.updateNotificationPrefs(q, e, l, r, s) },
+                                        onUpdateNotifPrefs = { q, e, l, r, s ->
+                                            viewModel.updateNotificationPrefs(q, e, l, r, s)
+                                        },
                                         onBack = { navController.popBackStack() }
                                     )
                                 }
@@ -441,44 +525,44 @@ fun EarnVerseApp(viewModel: EarnVerseViewModel) {
                                 }
 
                                 composable(Routes.ADMIN) {
-                                    activeUser?.let { user ->
-                                        AdminDashboardScreen(
-                                            currentUser = user,
-                                            allUsers = allUsers,
-                                            totalGames = totalGameCount,
-                                            totalQuizzes = totalQuizCount,
-                                            totalExams = totalExamCount,
-                                            sponsorPool = sponsorPool,
-                                            adNetworks = adNetworks,
-                                            allWithdrawals = allWithdrawals,
-                                            allReferrals = allReferrals,
-                                            allTickets = allTickets,
-                                            auditLogs = auditLogs,
-                                            prefs = prefs,
-                                            onSwitchRole = { viewModel.switchRole(it) },
-                                            onDepositSponsor = { s, g, e -> viewModel.adminDepositSponsorFunds(s, g, e) },
-                                            onCreditVerifiedSelf = { viewModel.adminCreditSelfFromVerifiedPool(it) },
-                                            onProcessWithdrawal = { w, app -> viewModel.adminProcessWithdrawal(w, app) },
-                                            onApproveReferral = { viewModel.adminApproveReferral(it) },
-                                            onUpdateRewardConfig = { r, m -> viewModel.adminUpdateReferralAndMinWithdrawal(r, m) },
-                                            onAddQuestion = { viewModel.adminAddQuestion(it) },
-                                            onToggleUserStatus = { viewModel.adminToggleUserStatus(it) },
-                                            onUpdateAdNetwork = { viewModel.adminUpdateAdNetwork(it) },
-                                            onReplyTicket = { t, r -> viewModel.adminReplyTicket(t, r) },
-                                            onBack = { navController.popBackStack() }
-                                        )
-                                    }
+                                    AdminDashboardScreen(
+                                        currentUser = user,
+                                        allUsers = adminUsers,
+                                        totalGames = totalGameCount,
+                                        totalQuizzes = totalQuizCount,
+                                        totalExams = totalExamCount,
+                                        sponsorPool = sponsorPool,
+                                        adNetworks = adNetworks,
+                                        allWithdrawals = allWithdrawals,
+                                        allReferrals = allReferrals,
+                                        allTickets = allTickets,
+                                        auditLogs = auditLogs,
+                                        prefs = prefs,
+                                        adStatsSummary = adStatsSummary,
+                                        onSwitchRole = { viewModel.switchRole(it) },
+                                        onDepositSponsor = { s, g, e -> viewModel.adminDepositSponsorFunds(s, g, e) },
+                                        onCreditVerifiedSelf = { viewModel.adminCreditSelfFromVerifiedPool(it) },
+                                        onProcessWithdrawal = { w, app -> viewModel.adminProcessWithdrawal(w, app) },
+                                        onApproveReferral = { viewModel.adminApproveReferral(it) },
+                                        onUpdateRewardConfig = { r, m -> viewModel.adminUpdateReferralAndMinWithdrawal(r, m) },
+                                        onAddQuestion = { viewModel.adminAddQuestion(it) },
+                                        onToggleUserStatus = { viewModel.adminToggleUserStatus(it) },
+                                        onUpdateAdNetwork = { viewModel.adminUpdateAdNetwork(it) },
+                                        onSyncAdsterraStats = { viewModel.syncAdsterraStats() },
+                                        onReplyTicket = { t, r -> viewModel.adminReplyTicket(t, r) },
+                                        onBack = { navController.popBackStack() }
+                                    )
                                 }
                             }
-
-                            FloatingStatusBanner(
-                                message = banner?.text,
-                                isError = banner?.isError ?: false,
-                                onDismiss = { viewModel.clearBanner() },
-                                modifier = Modifier.align(Alignment.TopCenter)
-                            )
                         }
                     }
+
+                    FloatingStatusBanner(
+                        message = banner?.text,
+                        isError = banner?.isError ?: false,
+                        onDismiss = { viewModel.clearBanner() },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
                 }
             }
         }

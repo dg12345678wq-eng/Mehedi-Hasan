@@ -1,0 +1,615 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedOwnerEmail() {
+      return isSignedIn() &&
+        request.auth.token.email == 'dg12345678wq@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedOwnerEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isRecentTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- VALIDATION HELPERS ---
+
+    function isValidAdminRecord(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role in ['SUPER_ADMIN', 'FINANCE_ADMIN', 'CONTENT_ADMIN', 'SUPPORT_ADMIN'] &&
+        isRecentTimestamp(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 60 &&
+        data.publicAlias is string && data.publicAlias.size() >= 2 && data.publicAlias.size() <= 60 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 32 &&
+        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 32)) &&
+        data.avatarId is int && data.avatarId >= 0 && data.avatarId <= 20 &&
+        data.role in ['USER', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'CONTENT_ADMIN', 'SUPPORT_ADMIN'] &&
+        data.status in ['ACTIVE', 'SUSPENDED', 'PENDING_VERIFICATION'] &&
+        data.verified is bool &&
+        data.totalXp is int && data.totalXp >= 0 &&
+        data.level is int && data.level >= 1 && data.level <= 1000 &&
+        data.virtualCoins is int && data.virtualCoins >= 0 &&
+        data.pendingSponsorBdt is number && data.pendingSponsorBdt >= 0 &&
+        data.withdrawableBdt is number && data.withdrawableBdt >= 0 &&
+        data.streakDays is int && data.streakDays >= 0 &&
+        data.lastCheckInEpochDay is int && data.lastCheckInEpochDay >= 0 &&
+        data.totalGamesPlayed is int && data.totalGamesPlayed >= 0 &&
+        data.totalQuizzesTaken is int && data.totalQuizzesTaken >= 0 &&
+        data.totalExamsTaken is int && data.totalExamsTaken >= 0 &&
+        isRecentTimestamp(data.createdAt) &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.publicAlias is string && data.publicAlias.size() >= 2 && data.publicAlias.size() <= 60 &&
+        data.avatarId is int && data.avatarId >= 0 && data.avatarId <= 20 &&
+        data.level is int && data.level >= 1 && data.level <= 1000 &&
+        data.totalXp is int && data.totalXp >= 0 &&
+        data.totalGamesPlayed is int && data.totalGamesPlayed >= 0 &&
+        data.totalQuizzesTaken is int && data.totalQuizzesTaken >= 0 &&
+        data.totalExamsTaken is int && data.totalExamsTaken >= 0 &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidSession(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.sessionId is string && data.sessionId.size() >= 3 && data.sessionId.size() <= 64 &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+        data.osVersion is string && data.osVersion.size() >= 1 && data.osVersion.size() <= 64 &&
+        data.regionLabel is string && data.regionLabel.size() >= 1 && data.regionLabel.size() <= 80 &&
+        data.active is bool &&
+        isRecentTimestamp(data.createdAt) &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidQuizAttempt(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 32 &&
+        data.categoryBn is string && data.categoryBn.size() >= 1 && data.categoryBn.size() <= 100 &&
+        data.difficulty is string && data.difficulty.size() >= 1 && data.difficulty.size() <= 24 &&
+        data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+        data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.totalQuestions &&
+        data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 5000 &&
+        data.coinsEarned is int && data.coinsEarned >= 0 && data.coinsEarned <= 5000 &&
+        data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 7200 &&
+        isRecentTimestamp(data.createdAt);
+    }
+
+    function isValidExamResult(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.examKey is string && data.examKey.size() >= 3 && data.examKey.size() <= 80 &&
+        data.examType is string && data.examType.size() >= 2 && data.examType.size() <= 32 &&
+        data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 160 &&
+        data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160 &&
+        data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+        data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.totalQuestions &&
+        data.percentage is number && data.percentage >= 0 && data.percentage <= 100 &&
+        data.passed is bool &&
+        data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 10000 &&
+        data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 14400 &&
+        (!('certificateCode' in data) || (data.certificateCode is string && data.certificateCode.size() <= 64)) &&
+        isRecentTimestamp(data.createdAt);
+    }
+
+    function isValidGameScore(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.gameType in ['RUNNER_3D', 'PARKOUR_3D', 'MERGE_PUZZLE'] &&
+        data.mapOrMode is string && data.mapOrMode.size() >= 1 && data.mapOrMode.size() <= 80 &&
+        data.score is int && data.score >= 0 && data.score <= 10000000 &&
+        data.coinsCollected is int && data.coinsCollected >= 0 && data.coinsCollected <= 1000 &&
+        data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 500 &&
+        data.stageReached is int && data.stageReached >= 0 && data.stageReached <= 10000 &&
+        data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 7200 &&
+        isRecentTimestamp(data.createdAt);
+    }
+
+    function isValidWalletTx(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.txCode is string && data.txCode.size() >= 3 && data.txCode.size() <= 40 &&
+        data.walletType in ['XP', 'VIRTUAL_COIN', 'PENDING_SPONSOR_BDT', 'WITHDRAWABLE_BDT'] &&
+        data.amount is number && data.amount >= 0 &&
+        data.direction in ['CREDIT', 'DEBIT'] &&
+        data.status in ['COMPLETED', 'PENDING', 'VERIFIED', 'REJECTED'] &&
+        data.descriptionBn is string && data.descriptionBn.size() >= 1 && data.descriptionBn.size() <= 200 &&
+        data.descriptionEn is string && data.descriptionEn.size() >= 1 && data.descriptionEn.size() <= 200 &&
+        isRecentTimestamp(data.createdAt);
+    }
+
+    function isValidAchievement(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.achievementKey is string && data.achievementKey.size() >= 2 && data.achievementKey.size() <= 64 &&
+        data.unlocked is bool &&
+        data.progress is int && data.progress >= 0 &&
+        data.target is int && data.target >= 1 &&
+        (!('unlockedAt' in data) || data.unlockedAt is int) &&
+        isRecentTimestamp(data.createdAt) &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.category in ['QUIZ', 'EXAM', 'LEVEL', 'ACHIEVEMENT', 'REFERRAL', 'REWARD', 'SECURITY'] &&
+        data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 160 &&
+        data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160 &&
+        data.bodyBn is string && data.bodyBn.size() >= 1 && data.bodyBn.size() <= 400 &&
+        data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 400 &&
+        data.read is bool &&
+        isRecentTimestamp(data.createdAt) &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidWithdrawal(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 40 &&
+        data.method in ['BKASH', 'NAGAD', 'BANK'] &&
+        data.accountMasked is string && data.accountMasked.size() >= 4 && data.accountMasked.size() <= 64 &&
+        data.amountBdt is number && data.amountBdt > 0 && data.amountBdt <= 500000 &&
+        data.status in ['PENDING_REVIEW', 'GATEWAY_CONFIRMED', 'REJECTED'] &&
+        data.fraudStatus in ['PASSED', 'FLAGGED'] &&
+        data.note is string && data.note.size() <= 240 &&
+        (!('gatewayTxId' in data) || (data.gatewayTxId is string && data.gatewayTxId.size() <= 128)) &&
+        isRecentTimestamp(data.createdAt) &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidReferral(data) {
+      return data.referrerUserId is string && data.referrerUserId.size() >= 1 && data.referrerUserId.size() <= 128 &&
+        data.referredUserId is string && data.referredUserId.size() >= 1 && data.referredUserId.size() <= 128 &&
+        data.referrerUserId != data.referredUserId &&
+        data.referredUsername is string && data.referredUsername.size() >= 2 && data.referredUsername.size() <= 60 &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        data.rewardBdt is number && data.rewardBdt >= 0 && data.rewardBdt <= 5000 &&
+        data.eligibilityNoteBn is string && data.eligibilityNoteBn.size() <= 200 &&
+        data.eligibilityNoteEn is string && data.eligibilityNoteEn.size() <= 200 &&
+        data.deviceSignature is string && data.deviceSignature.size() <= 64 &&
+        isRecentTimestamp(data.createdAt) &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidReferralCodeIndex(data) {
+      return data.code is string && data.code.size() >= 4 && data.code.size() <= 32 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 60 &&
+        isRecentTimestamp(data.createdAt);
+    }
+
+    function isValidTicket(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.ticketCode is string && data.ticketCode.size() >= 4 && data.ticketCode.size() <= 32 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+        data.status in ['OPEN', 'IN_REVIEW', 'RESOLVED'] &&
+        (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 1000)) &&
+        isRecentTimestamp(data.createdAt) &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidSponsorPool(data) {
+      return data.verifiedRevenueBdt is number && data.verifiedRevenueBdt >= 0 &&
+        data.operatingExpenseBdt is number && data.operatingExpenseBdt >= 0 &&
+        data.availableBudgetBdt is number && data.availableBudgetBdt >= 0 &&
+        data.pendingLiabilitiesBdt is number && data.pendingLiabilitiesBdt >= 0 &&
+        data.paidOutBdt is number && data.paidOutBdt >= 0 &&
+        data.lastSourceNote is string && data.lastSourceNote.size() <= 200 &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidRewardConfig(data) {
+      return data.referralRewardBdt is number && data.referralRewardBdt >= 0 && data.referralRewardBdt <= 500 &&
+        data.minWithdrawalBdt is number && data.minWithdrawalBdt >= 10 && data.minWithdrawalBdt <= 10000 &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidAdNetwork(data) {
+      return data.networkId in ['START_IO', 'ADSTERRA', 'ADVERTICA'] &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.enabled is bool &&
+        data.testMode is bool &&
+        data.publisherAppId is string && data.publisherAppId.size() <= 128 &&
+        data.placementBannerId is string && data.placementBannerId.size() <= 128 &&
+        data.placementRewardedId is string && data.placementRewardedId.size() <= 128 &&
+        data.consentRequired is bool &&
+        data.approvalStatus is string && data.approvalStatus.size() <= 80 &&
+        data.notes is string && data.notes.size() <= 300 &&
+        isRecentTimestamp(data.updatedAt);
+    }
+
+    function isValidQuizQuestion(data) {
+      return data.categoryBn is string && data.categoryBn.size() >= 1 && data.categoryBn.size() <= 100 &&
+        data.categoryEn is string && data.categoryEn.size() >= 1 && data.categoryEn.size() <= 100 &&
+        data.difficulty in ['EASY', 'MEDIUM', 'HARD', 'EXPERT'] &&
+        data.questionBn is string && data.questionBn.size() >= 3 && data.questionBn.size() <= 400 &&
+        data.questionEn is string && data.questionEn.size() >= 3 && data.questionEn.size() <= 400 &&
+        data.optionA is string && data.optionA.size() >= 1 && data.optionA.size() <= 200 &&
+        data.optionB is string && data.optionB.size() >= 1 && data.optionB.size() <= 200 &&
+        data.optionC is string && data.optionC.size() >= 1 && data.optionC.size() <= 200 &&
+        data.optionD is string && data.optionD.size() >= 1 && data.optionD.size() <= 200 &&
+        data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3 &&
+        data.explanationBn is string && data.explanationBn.size() <= 500 &&
+        data.explanationEn is string && data.explanationEn.size() <= 500 &&
+        isRecentTimestamp(data.createdAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUserId is string && data.actorUserId.size() >= 1 && data.actorUserId.size() <= 128 &&
+        data.actorRole is string && data.actorRole.size() >= 2 && data.actorRole.size() <= 32 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.target is string && data.target.size() >= 1 && data.target.size() <= 128 &&
+        data.details is string && data.details.size() <= 300 &&
+        isRecentTimestamp(data.createdAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) &&
+        incoming().uid == adminUid &&
+        incoming().keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'role', 'createdAt']) &&
+        isValidAdminRecord(incoming());
+      allow update: if isAdmin() && isValidId(adminUid) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) && (isOwner(userId) || isAdmin()) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll([
+          'userId', 'username', 'publicAlias', 'email', 'referralCode',
+          'avatarId', 'role', 'status', 'verified', 'totalXp', 'level',
+          'virtualCoins', 'pendingSponsorBdt', 'withdrawableBdt', 'streakDays',
+          'lastCheckInEpochDay', 'totalGamesPlayed', 'totalQuizzesTaken',
+          'totalExamsTaken', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'username', 'publicAlias', 'email', 'referralCode', 'referredByCode',
+          'avatarId', 'role', 'status', 'verified', 'totalXp', 'level',
+          'virtualCoins', 'pendingSponsorBdt', 'withdrawableBdt', 'streakDays',
+          'lastCheckInEpochDay', 'totalGamesPlayed', 'totalQuizzesTaken',
+          'totalExamsTaken', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming()) &&
+        (
+          isAdmin() || (
+            incoming().role == 'USER' &&
+            incoming().status == 'ACTIVE' &&
+            incoming().withdrawableBdt == 0 &&
+            incoming().pendingSponsorBdt == 0
+          )
+        );
+
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Tier 1: Admin / Bootstrapped Owner full governance update
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'publicAlias', 'avatarId', 'referredByCode',
+              'role', 'status', 'verified', 'totalXp', 'level', 'virtualCoins',
+              'pendingSponsorBdt', 'withdrawableBdt', 'streakDays', 'lastCheckInEpochDay',
+              'totalGamesPlayed', 'totalQuizzesTaken', 'totalExamsTaken', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2a: Owner profile & progression update (cannot alter role, status, or BDT balances)
+          (isOwner(userId) &&
+            existing().status == 'ACTIVE' &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().withdrawableBdt == existing().withdrawableBdt &&
+            incoming().pendingSponsorBdt == existing().pendingSponsorBdt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'publicAlias', 'avatarId', 'referredByCode',
+              'totalXp', 'level', 'virtualCoins', 'streakDays', 'lastCheckInEpochDay',
+              'totalGamesPlayed', 'totalQuizzesTaken', 'totalExamsTaken', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2b: Owner withdrawal debit (strictly decreases withdrawableBdt >= 0)
+          (isOwner(userId) &&
+            existing().status == 'ACTIVE' &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().pendingSponsorBdt == existing().pendingSponsorBdt &&
+            incoming().withdrawableBdt < existing().withdrawableBdt &&
+            incoming().withdrawableBdt >= 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['withdrawableBdt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /sessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'sessionId', 'deviceName', 'osVersion', 'regionLabel', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'sessionId', 'deviceName', 'osVersion', 'regionLabel', 'active', 'createdAt', 'updatedAt']) &&
+          isValidSession(incoming());
+        allow update: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin()) &&
+          isValidSession(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /quiz_attempts/{attemptId} {
+        allow get: if isValidId(userId) && isValidId(attemptId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(attemptId) && (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'mode', 'categoryBn', 'difficulty', 'totalQuestions', 'correctCount', 'xpEarned', 'coinsEarned', 'durationSec', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'mode', 'categoryBn', 'difficulty', 'totalQuestions', 'correctCount', 'xpEarned', 'coinsEarned', 'durationSec', 'createdAt']) &&
+          isValidQuizAttempt(incoming());
+        allow update, delete: if isValidId(userId) && isValidId(attemptId) && isAdmin();
+      }
+
+      match /exam_results/{examKey} {
+        allow get: if isValidId(userId) && isValidId(examKey) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(examKey) && (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().examKey == examKey &&
+          incoming().keys().hasAll(['userId', 'examKey', 'examType', 'titleBn', 'titleEn', 'totalQuestions', 'correctCount', 'percentage', 'passed', 'xpEarned', 'durationSec', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'examKey', 'examType', 'titleBn', 'titleEn', 'totalQuestions', 'correctCount', 'percentage', 'passed', 'xpEarned', 'durationSec', 'certificateCode', 'createdAt']) &&
+          isValidExamResult(incoming());
+        allow update, delete: if isValidId(userId) && isValidId(examKey) && isAdmin();
+      }
+
+      match /game_scores/{scoreId} {
+        allow get: if isValidId(userId) && isValidId(scoreId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(scoreId) && (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'gameType', 'mapOrMode', 'score', 'coinsCollected', 'xpEarned', 'stageReached', 'durationSec', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'gameType', 'mapOrMode', 'score', 'coinsCollected', 'xpEarned', 'stageReached', 'durationSec', 'createdAt']) &&
+          isValidGameScore(incoming());
+        allow update, delete: if isValidId(userId) && isValidId(scoreId) && isAdmin();
+      }
+
+      match /wallet_transactions/{txId} {
+        allow get: if isValidId(userId) && isValidId(txId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(txId) && (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'txCode', 'walletType', 'amount', 'direction', 'status', 'descriptionBn', 'descriptionEn', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'txCode', 'walletType', 'amount', 'direction', 'status', 'descriptionBn', 'descriptionEn', 'createdAt']) &&
+          isValidWalletTx(incoming()) &&
+          (
+            isAdmin() ||
+            incoming().walletType in ['XP', 'VIRTUAL_COIN'] ||
+            (incoming().walletType == 'WITHDRAWABLE_BDT' && incoming().direction == 'DEBIT' && incoming().status == 'PENDING')
+          );
+        allow update, delete: if isValidId(userId) && isValidId(txId) && isAdmin();
+      }
+
+      match /achievements/{achievementKey} {
+        allow get: if isValidId(userId) && isValidId(achievementKey) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(achievementKey) && (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().achievementKey == achievementKey &&
+          incoming().keys().hasAll(['userId', 'achievementKey', 'unlocked', 'progress', 'target', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'achievementKey', 'unlocked', 'progress', 'target', 'unlockedAt', 'createdAt', 'updatedAt']) &&
+          isValidAchievement(incoming());
+        allow update: if isValidId(userId) && isValidId(achievementKey) && (isOwner(userId) || isAdmin()) &&
+          isValidAchievement(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().achievementKey == existing().achievementKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['unlocked', 'progress', 'unlockedAt', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(achievementKey) && (isOwner(userId) || isAdmin());
+      }
+
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'category', 'titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'read', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'category', 'titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'read', 'createdAt', 'updatedAt']) &&
+          isValidNotification(incoming());
+        allow update: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin()) &&
+          isValidNotification(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    match /leaderboard_entries/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(userId) && (isOwner(userId) || isAdmin()) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll(['userId', 'publicAlias', 'avatarId', 'level', 'totalXp', 'totalGamesPlayed', 'totalQuizzesTaken', 'totalExamsTaken', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'publicAlias', 'avatarId', 'level', 'totalXp', 'totalGamesPlayed', 'totalQuizzesTaken', 'totalExamsTaken', 'updatedAt']) &&
+        isValidLeaderboardEntry(incoming());
+      allow update: if isValidId(userId) && (isOwner(userId) || isAdmin()) &&
+        isValidLeaderboardEntry(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'publicAlias', 'avatarId', 'level', 'totalXp',
+          'totalGamesPlayed', 'totalQuizzesTaken', 'totalExamsTaken', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(withdrawalId) && isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING_REVIEW' &&
+        incoming().keys().hasAll(['userId', 'referenceCode', 'method', 'accountMasked', 'amountBdt', 'status', 'fraudStatus', 'note', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'referenceCode', 'method', 'accountMasked', 'amountBdt', 'status', 'fraudStatus', 'note', 'gatewayTxId', 'createdAt', 'updatedAt']) &&
+        isValidWithdrawal(incoming());
+      allow update: if isValidId(withdrawalId) && isAdmin() &&
+        isValidWithdrawal(incoming()) &&
+        existing().status == 'PENDING_REVIEW' &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fraudStatus', 'note', 'gatewayTxId', 'updatedAt']);
+      allow delete: if isValidId(withdrawalId) && isAdmin();
+    }
+
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId) && (
+        isAdmin() ||
+        (isSignedIn() && (existing().referrerUserId == request.auth.uid || existing().referredUserId == request.auth.uid))
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().referrerUserId == request.auth.uid);
+      allow create: if isValidId(referralId) && isSignedIn() &&
+        incoming().referredUserId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['referrerUserId', 'referredUserId', 'referredUsername', 'status', 'rewardBdt', 'eligibilityNoteBn', 'eligibilityNoteEn', 'deviceSignature', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['referrerUserId', 'referredUserId', 'referredUsername', 'status', 'rewardBdt', 'eligibilityNoteBn', 'eligibilityNoteEn', 'deviceSignature', 'createdAt', 'updatedAt']) &&
+        isValidReferral(incoming());
+      allow update: if isValidId(referralId) && isAdmin() &&
+        isValidReferral(incoming()) &&
+        existing().status == 'PENDING' &&
+        incoming().referrerUserId == existing().referrerUserId &&
+        incoming().referredUserId == existing().referredUserId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rewardBdt', 'eligibilityNoteBn', 'eligibilityNoteEn', 'updatedAt']);
+      allow delete: if isValidId(referralId) && isAdmin();
+    }
+
+    match /referral_codes/{code} {
+      allow get: if isValidId(code) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(code) && isSignedIn() &&
+        (isAdmin() || incoming().userId == request.auth.uid) &&
+        incoming().code == code &&
+        incoming().keys().hasAll(['code', 'userId', 'username', 'createdAt']) &&
+        incoming().keys().hasOnly(['code', 'userId', 'username', 'createdAt']) &&
+        isValidReferralCodeIndex(incoming());
+      allow update: if isValidId(code) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)) &&
+        isValidReferralCodeIndex(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username']);
+      allow delete: if isValidId(code) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+    }
+
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(ticketId) && isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        !('adminReply' in incoming()) &&
+        incoming().keys().hasAll(['userId', 'ticketCode', 'category', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'ticketCode', 'category', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        isValidTicket(incoming());
+      allow update: if isValidId(ticketId) && isAdmin() &&
+        isValidTicket(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    match /platform_config/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId) && isAdmin() && (
+        (docId == 'sponsor_pool' &&
+          incoming().keys().hasAll(['verifiedRevenueBdt', 'operatingExpenseBdt', 'availableBudgetBdt', 'pendingLiabilitiesBdt', 'paidOutBdt', 'lastSourceNote', 'updatedAt']) &&
+          incoming().keys().hasOnly(['verifiedRevenueBdt', 'operatingExpenseBdt', 'availableBudgetBdt', 'pendingLiabilitiesBdt', 'paidOutBdt', 'lastSourceNote', 'updatedAt']) &&
+          isValidSponsorPool(incoming())
+        ) ||
+        (docId == 'reward_settings' &&
+          incoming().keys().hasAll(['referralRewardBdt', 'minWithdrawalBdt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['referralRewardBdt', 'minWithdrawalBdt', 'updatedAt']) &&
+          isValidRewardConfig(incoming())
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /ad_networks/{networkId} {
+      allow get: if isValidId(networkId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(networkId) && isAdmin() &&
+        incoming().networkId == networkId &&
+        incoming().keys().hasAll(['networkId', 'displayName', 'enabled', 'testMode', 'publisherAppId', 'placementBannerId', 'placementRewardedId', 'consentRequired', 'approvalStatus', 'notes', 'updatedAt']) &&
+        incoming().keys().hasOnly(['networkId', 'displayName', 'enabled', 'testMode', 'publisherAppId', 'placementBannerId', 'placementRewardedId', 'consentRequired', 'approvalStatus', 'notes', 'updatedAt']) &&
+        isValidAdNetwork(incoming());
+      allow delete: if isValidId(networkId) && isAdmin();
+    }
+
+    match /custom_questions/{questionId} {
+      allow get: if isValidId(questionId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(questionId) && isAdmin() &&
+        incoming().keys().hasAll(['categoryBn', 'categoryEn', 'difficulty', 'questionBn', 'questionEn', 'optionA', 'optionB', 'optionC', 'optionD', 'correctIndex', 'explanationBn', 'explanationEn', 'createdAt']) &&
+        incoming().keys().hasOnly(['categoryBn', 'categoryEn', 'difficulty', 'questionBn', 'questionEn', 'optionA', 'optionB', 'optionC', 'optionD', 'correctIndex', 'explanationBn', 'explanationEn', 'createdAt']) &&
+        isValidQuizQuestion(incoming());
+      allow delete: if isValidId(questionId) && isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() &&
+        incoming().keys().hasAll(['actorUserId', 'actorRole', 'action', 'target', 'details', 'createdAt']) &&
+        incoming().keys().hasOnly(['actorUserId', 'actorRole', 'action', 'target', 'details', 'createdAt']) &&
+        isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

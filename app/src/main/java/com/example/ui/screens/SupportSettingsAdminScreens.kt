@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.i18n.AppLabels
 import com.example.core.i18n.txt
+import com.example.core.network.GatewayAndAdClients
 import com.example.data.local.*
 import com.example.ui.components.EarnVerseSubTopBar
 import com.example.ui.components.EmptyStatePanel
@@ -440,6 +441,7 @@ fun AdminDashboardScreen(
     allTickets: List<SupportTicketEntity>,
     auditLogs: List<AuditLogEntity>,
     prefs: AppPreferencesState,
+    adStatsSummary: String? = null,
     onSwitchRole: (String) -> Unit,
     onDepositSponsor: (source: String, gross: Double, expense: Double) -> Unit,
     onCreditVerifiedSelf: (Double) -> Unit,
@@ -449,6 +451,7 @@ fun AdminDashboardScreen(
     onAddQuestion: (QuizQuestionEntity) -> Unit,
     onToggleUserStatus: (UserEntity) -> Unit,
     onUpdateAdNetwork: (AdNetworkConfigEntity) -> Unit,
+    onSyncAdsterraStats: () -> Unit = {},
     onReplyTicket: (SupportTicketEntity, String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -603,6 +606,23 @@ fun AdminDashboardScreen(
                         }
                     }
 
+                    item {
+                        val bkashOk = GatewayAndAdClients.isBkashConfigured()
+                        val nagadOk = GatewayAndAdClients.isNagadConfigured()
+                        GlassStatCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(txt("পেমেন্ট গেটওয়ে API স্ট্যাটাস (Secrets)", "Payment Gateway API Status (Secrets)"), style = MaterialTheme.typography.titleSmall)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            FundingRow(
+                                "bKash Tokenized API",
+                                if (bkashOk) txt("সক্রিয়", "Configured") else txt("Secrets-এ যুক্ত নেই", "Missing in Secrets")
+                            )
+                            FundingRow(
+                                "Nagad Merchant API",
+                                if (nagadOk) txt("সক্রিয়", "Configured") else txt("Secrets-এ যুক্ত নেই", "Missing in Secrets")
+                            )
+                        }
+                    }
+
                     items(allWithdrawals.filter { it.status == "PENDING_REVIEW" }) { w ->
                         GlassStatCard(modifier = Modifier.fillMaxWidth()) {
                             Text("${w.referenceCode} • ${w.method} (${w.accountMasked}) • ${AppLabels.formatBdt(w.amountBdt)}", style = MaterialTheme.typography.titleSmall)
@@ -631,6 +651,8 @@ fun AdminDashboardScreen(
 
                 "Ads" -> {
                     item {
+                        val startIoOk = GatewayAndAdClients.isStartIoSecretConfigured()
+                        val adsterraOk = GatewayAndAdClients.isAdsterraSecretConfigured()
                         GlassStatCard(modifier = Modifier.fillMaxWidth(), borderColor = GoldCoin.copy(alpha = 0.5f)) {
                             Text(
                                 txt(
@@ -640,6 +662,28 @@ fun AdminDashboardScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = GoldLight
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FundingRow(
+                                "Start.io App ID (Secret)",
+                                if (startIoOk) txt("যুক্ত আছে", "Configured") else txt("Secrets-এ নেই", "Missing in Secrets")
+                            )
+                            FundingRow(
+                                "Adsterra API Token (Secret)",
+                                if (adsterraOk) txt("যুক্ত আছে", "Configured") else txt("Secrets-এ নেই", "Missing in Secrets")
+                            )
+                            adStatsSummary?.let { summary ->
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(summary, style = MaterialTheme.typography.bodySmall, color = CyanBright)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = onSyncAdsterraStats,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_sync_adsterra_btn")
+                            ) {
+                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(txt("Adsterra লাইভ স্ট্যাটাস সিঙ্ক করুন", "Sync Adsterra Live Stats"))
+                            }
                         }
                     }
                     items(adNetworks) { net ->

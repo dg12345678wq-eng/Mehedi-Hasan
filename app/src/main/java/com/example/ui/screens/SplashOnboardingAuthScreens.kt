@@ -12,7 +12,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -26,15 +25,15 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.core.auth.GoogleSignInButton
+import com.example.core.auth.attemptAutoSignIn
 import com.example.core.i18n.txt
 import com.example.ui.components.EarnVerseLogoMark
 import com.example.ui.components.GlassStatCard
@@ -44,26 +43,16 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SplashScreen(
-    isReady: Boolean,
-    hasCompletedOnboarding: Boolean,
-    isLoggedIn: Boolean,
-    onNavigateNext: (String) -> Unit
+    onSplashFinished: () -> Unit
 ) {
-    val scale = remember { Animatable(0.8f) }
-    val alpha = remember { Animatable(0f) }
+    val scale = remember { Animatable(0.88f) }
+    val alpha = remember { Animatable(0.2f) }
 
-    LaunchedEffect(isReady) {
-        scale.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
-        alpha.animateTo(1f, tween(450))
-        if (isReady) {
-            delay(650)
-            val route = when {
-                !hasCompletedOnboarding -> "onboarding"
-                isLoggedIn -> "home"
-                else -> "login"
-            }
-            onNavigateNext(route)
-        }
+    LaunchedEffect(Unit) {
+        launch { scale.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+        alpha.animateTo(1f, tween(220))
+        delay(120)
+        onSplashFinished()
     }
 
     Box(
@@ -100,7 +89,7 @@ fun SplashScreen(
                 color = VioletBright,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             LinearProgressIndicator(
                 modifier = Modifier
                     .width(180.dp)
@@ -140,10 +129,10 @@ fun OnboardingScreen(
             R.drawable.img_hero_banner
         ),
         Triple(
-            txt("স্বচ্ছ পুরস্কার ও রেফারেল ওয়ালেট", "Transparent Sponsor Wallet"),
+            txt("ক্লাউড সিঙ্ক ও স্বচ্ছ ওয়ালেট", "Cloud Sync & Transparent Wallet"),
             txt(
-                "XP ও ভার্চুয়াল কয়েন গেম অগ্রগতির জন্য। রিয়েল ক্যাশ কেবল যাচাইকৃত স্পন্সর ফান্ড থেকে প্রদান করা হয়।",
-                "XP and Virtual Coins power progression. Withdrawable cash comes strictly from verified sponsor budgets."
+                "Google Sign-In ও Cloud Firestore-এ আপনার সব তথ্য নিরাপদ। রিয়েল ক্যাশ কেবল যাচাইকৃত স্পন্সর ফান্ড থেকে প্রদান করা হয়।",
+                "All progress syncs via Google Sign-In & Cloud Firestore. Withdrawable cash comes strictly from verified sponsor funds."
             ),
             R.drawable.img_game_merge
         )
@@ -272,17 +261,31 @@ fun OnboardingScreen(
 }
 
 @Composable
-fun LoginScreen(
+fun GoogleAuthScreen(
     isBangla: Boolean,
     onToggleLanguage: (Boolean) -> Unit,
-    onLogin: (String, String) -> Unit,
-    onResetPassword: (String, String) -> Unit,
-    onNavigateRegister: () -> Unit
+    onAuthSuccess: () -> Unit
 ) {
-    var identifier by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-    var showResetDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isAttemptingAuto by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                isAttemptingAuto = false
+                onAuthSuccess()
+            },
+            onUnauthenticated = {
+                isAttemptingAuto = false
+            },
+            scope = scope
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -310,265 +313,84 @@ fun LoginScreen(
                     label = { Text(if (isBangla) "বাংলা" else "English") }
                 )
             }
-            EarnVerseLogoMark(size = 72.dp)
-            Spacer(modifier = Modifier.height(14.dp))
+
+            EarnVerseLogoMark(size = 82.dp)
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = txt("EarnVerse BD-তে লগইন", "Sign In to EarnVerse BD"),
+                text = txt("EarnVerse BD-তে প্রবেশ করুন", "Sign In to EarnVerse BD"),
                 style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center
             )
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = txt(
-                    "আপনার গেমিং, কুইজ ও ওয়ালেট অ্যাকাউন্টে প্রবেশ করুন",
-                    "Access your games, quizzes, exams, and reward wallet"
+                    "আপনার গেম স্কোর, বাংলা কুইজ, ওয়ালেট ও অ্যাডমিন কন্ট্রোল ক্লাউডে সিঙ্ক রাখতে Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।",
+                    "Sign in with Google to sync your games, quizzes, wallet & cloud admin controls."
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
+            GlassStatCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = CyanBright.copy(alpha = 0.45f)
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldReward)
                     Text(
                         text = txt(
-                            "ক্লাউড সিঙ্ক ও গুগল সাইন-ইন অনুপস্থিত থাকায় বর্তমানে নিরাপদ অন-ডিভাইস অ্যাকাউন্ট স্টোরেজ সক্রিয় আছে।",
-                            "Cloud sync & Google Sign-In are disabled; secure on-device account storage is active."
+                            "নিরাপদ ক্লাউড ফায়ারস্টোর ও জিরো-ট্রাস্ট সুরক্ষা সক্রিয়। মালিক অ্যাকাউন্ট (dg12345678wq@gmail.com) স্বয়ংক্রিয়ভাবে সুপার অ্যাডমিন অ্যাক্সেস পাবে।",
+                            "Cloud Firestore & zero-trust protection active. Verified owner email automatically receives Super Admin governance."
                         ),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-            OutlinedTextField(
-                value = identifier,
-                onValueChange = { identifier = it },
-                label = { Text(txt("ইমেইল বা ইউজারনেম", "Email or Username")) },
-                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("login_identifier_input")
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text(txt("পাসওয়ার্ড", "Password")) },
-                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                trailingIcon = {
-                    IconButton(onClick = { showPassword = !showPassword }) {
-                        Icon(
-                            if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = txt("পাসওয়ার্ড দেখুন", "Toggle password")
+                if (isAttemptingAuto) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(txt("সেশন যাচাই হচ্ছে...", "Checking saved Google session..."), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                GoogleSignInButton(
+                    onAuthSuccess = {
+                        errorMessage = null
+                        onAuthSuccess()
+                    },
+                    onAuthError = { msg -> errorMessage = msg }
+                )
+
+                errorMessage?.let { err ->
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = RoseAlert.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, RoseAlert.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = err,
+                            color = RoseAlert,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
                         )
                     }
-                },
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("login_password_input")
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                TextButton(onClick = { showResetDialog = true }) {
-                    Text(txt("পাসওয়ার্ড ভুলে গেছেন?", "Forgot password?"))
                 }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = { onLogin(identifier, password) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("login_submit_button")
-            ) {
-                Icon(Icons.Default.Login, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(txt("লগইন করুন", "Sign In"))
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            OutlinedButton(
-                onClick = onNavigateRegister,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("go_to_register_button")
-            ) {
-                Text(txt("নতুন অ্যাকাউন্ট তৈরি করুন", "Create New Account"))
-            }
-        }
-    }
-
-    if (showResetDialog) {
-        var resetEmail by remember { mutableStateOf("") }
-        var newPass by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showResetDialog = false },
-            title = { Text(txt("পাসওয়ার্ড রিসেট", "Reset Password")) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = resetEmail,
-                        onValueChange = { resetEmail = it },
-                        label = { Text(txt("নিবন্ধিত ইমেইল", "Registered Email")) },
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = newPass,
-                        onValueChange = { newPass = it },
-                        label = { Text(txt("নতুন পাসওয়ার্ড (৬+ অক্ষর)", "New Password (6+ chars)")) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onResetPassword(resetEmail, newPass)
-                    showResetDialog = false
-                }) {
-                    Text(txt("আপডেট করুন", "Update"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
-                    Text(txt("বাতিল", "Cancel"))
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun RegisterScreen(
-    onRegister: (username: String, email: String, password: String, referralCode: String?) -> Unit,
-    onNavigateLogin: () -> Unit
-) {
-    var username by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var referralCode by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            EarnVerseLogoMark(size = 64.dp)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = txt("নতুন অ্যাকাউন্ট নিবন্ধন", "Create EarnVerse BD Account"),
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-
-            GlassStatCard(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text(txt("ইউজারনেম (সর্বনিম্ন ৩ অক্ষর)", "Username (min 3 chars)")) },
-                    leadingIcon = { Icon(Icons.Default.AlternateEmail, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("register_username_input")
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text(txt("ইমেইল ঠিকানা", "Email Address")) },
-                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("register_email_input")
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text(txt("পাসওয়ার্ড (৬+ অক্ষর)", "Password (6+ chars)")) },
-                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
-                            Icon(
-                                if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = null
-                            )
-                        }
-                    },
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("register_password_input")
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = referralCode,
-                    onValueChange = { referralCode = it },
-                    label = { Text(txt("রেফারেল কোড (ঐচ্ছিক)", "Referral Code (Optional)")) },
-                    leadingIcon = { Icon(Icons.Default.CardGiftcard, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("register_referral_input")
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-                Button(
-                    onClick = { onRegister(username, email, password, referralCode.ifBlank { null }) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("register_submit_button")
-                ) {
-                    Icon(Icons.Default.PersonAdd, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(txt("অ্যাকাউন্ট তৈরি করুন", "Register Now"))
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            TextButton(
-                onClick = onNavigateLogin,
-                modifier = Modifier.testTag("back_to_login_button")
-            ) {
-                Text(txt("আগে থেকেই অ্যাকাউন্ট আছে? লগইন করুন", "Already registered? Sign In"))
             }
         }
     }

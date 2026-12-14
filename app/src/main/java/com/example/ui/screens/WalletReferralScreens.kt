@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.engine.BdPaymentMethod
 import com.example.core.i18n.AppLabels
 import com.example.core.i18n.txt
+import com.example.core.network.GatewayAndAdClients
 import com.example.data.local.*
 import com.example.ui.components.EarnVerseSubTopBar
 import com.example.ui.components.EmptyStatePanel
@@ -40,6 +42,7 @@ fun ReferralCenterScreen(
     user: UserEntity,
     referrals: List<ReferralRecordEntity>,
     referralRewardBdt: Double,
+    onApplyReferralCode: (String) -> Unit = {},
     onCopyNotice: (String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -132,6 +135,58 @@ fun ReferralCenterScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            item {
+                if (user.referredByCode.isNullOrBlank()) {
+                    var inviteCodeInput by remember { mutableStateOf("") }
+                    GlassStatCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            txt("বন্ধুর রেফারেল কোড ব্যবহার করুন (ঐচ্ছিক)", "Apply Friend's Referral Code (Optional)"),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = inviteCodeInput,
+                                onValueChange = { inviteCodeInput = it.uppercase() },
+                                label = { Text(txt("রেফারেল কোড (যেমন EV...)", "Code (e.g. EV...)")) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("apply_referral_code_input")
+                            )
+                            Button(
+                                onClick = {
+                                    if (inviteCodeInput.isNotBlank()) {
+                                        onApplyReferralCode(inviteCodeInput.trim())
+                                        inviteCodeInput = ""
+                                    }
+                                },
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .testTag("apply_referral_code_btn")
+                            ) {
+                                Text(txt("যুক্ত করুন", "Apply"))
+                            }
+                        }
+                    }
+                } else {
+                    GlassStatCard(modifier = Modifier.fillMaxWidth(), borderColor = EmeraldReward.copy(alpha = 0.4f)) {
+                        Text(
+                            txt(
+                                "রেফার করা হয়েছে কোড দিয়ে: ${user.referredByCode}",
+                                "Referred by code: ${user.referredByCode}"
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EmeraldReward
+                        )
+                    }
                 }
             }
 
@@ -262,7 +317,7 @@ fun RewardWalletScreen(
         if (transactions.isEmpty()) {
             item {
                 EmptyStatePanel(
-                    icon = Icons.Default.ReceiptLong,
+                    icon = Icons.AutoMirrored.Filled.ReceiptLong,
                     title = txt("কোনো লেনদেন নেই", "No Transactions Yet"),
                     subtitle = txt("গেম, কুইজ বা পরীক্ষা থেকে অর্জিত সব হিসাব এখানে দেখাবে।", "All XP, virtual coin, and cash ledger entries appear here.")
                 )
@@ -403,6 +458,45 @@ fun WithdrawalCenterScreen(
                         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("withdrawal_submit_btn")
                     ) {
                         Text(txt("উত্তোলন অনুরোধ পাঠান", "Submit Withdrawal Request"))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val bkashReady = GatewayAndAdClients.isBkashConfigured()
+                    val nagadReady = GatewayAndAdClients.isNagadConfigured()
+                    val gatewayReady = when (selectedMethod) {
+                        BdPaymentMethod.BKASH -> bkashReady
+                        BdPaymentMethod.NAGAD -> nagadReady
+                        BdPaymentMethod.BANK -> true
+                    }
+                    Surface(
+                        color = if (gatewayReady) EmeraldReward.copy(alpha = 0.12f) else GoldCoin.copy(alpha = 0.12f),
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(
+                            1.dp,
+                            if (gatewayReady) EmeraldReward.copy(alpha = 0.45f) else GoldCoin.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = when (selectedMethod) {
+                                BdPaymentMethod.BKASH -> if (bkashReady) {
+                                    txt("bKash মার্চেন্ট API সক্রিয় (Secrets যুক্ত আছে)", "bKash Merchant API active (Secrets configured)")
+                                } else {
+                                    txt("bKash ম্যানুয়াল রিভিউ মোড (লাইভ পেমেন্টের জন্য Secrets প্যানেলে bKash key দিন)", "bKash queued for Finance review (add BKASH_* keys in Secrets panel for live API)")
+                                }
+                                BdPaymentMethod.NAGAD -> if (nagadReady) {
+                                    txt("Nagad মার্চেন্ট API সক্রিয় (Secrets যুক্ত আছে)", "Nagad Merchant API active (Secrets configured)")
+                                } else {
+                                    txt("Nagad ম্যানুয়াল রিভিউ মোড (লাইভ পেমেন্টের জন্য Secrets প্যানেলে NAGAD_MERCHANT_ID দিন)", "Nagad queued for Finance review (add NAGAD_MERCHANT_ID in Secrets panel for live API)")
+                                }
+                                BdPaymentMethod.BANK -> txt(
+                                    "ব্যাংক ট্রান্সফার BEFTN/NPSB স্লিপ যাচাইয়ের মাধ্যমে ফাইন্যান্স অ্যাডমিন অনুমোদন করেন।",
+                                    "Bank transfers are verified manually by Finance Admin via BEFTN/NPSB."
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (gatewayReady) EmeraldReward else GoldLight,
+                            modifier = Modifier.padding(10.dp)
+                        )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(

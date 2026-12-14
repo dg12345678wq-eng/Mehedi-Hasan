@@ -1,0 +1,394 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin record keyed by Firebase UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "FINANCE_ADMIN", "CONTENT_ADMIN", "SUPPORT_ADMIN"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account, balances, and progression profile (contains PII email)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "publicAlias": { "type": "string" },
+        "email": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "referredByCode": { "type": "string" },
+        "avatarId": { "type": "integer" },
+        "role": { "type": "string", "enum": ["USER", "SUPER_ADMIN", "FINANCE_ADMIN", "CONTENT_ADMIN", "SUPPORT_ADMIN"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "PENDING_VERIFICATION"] },
+        "verified": { "type": "boolean" },
+        "totalXp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "virtualCoins": { "type": "integer" },
+        "pendingSponsorBdt": { "type": "number" },
+        "withdrawableBdt": { "type": "number" },
+        "streakDays": { "type": "integer" },
+        "lastCheckInEpochDay": { "type": "integer" },
+        "totalGamesPlayed": { "type": "integer" },
+        "totalQuizzesTaken": { "type": "integer" },
+        "totalExamsTaken": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "publicAlias", "email", "referralCode", "avatarId", "role", "status", "verified", "totalXp", "level", "virtualCoins", "pendingSponsorBdt", "withdrawableBdt", "streakDays", "lastCheckInEpochDay", "totalGamesPlayed", "totalQuizzesTaken", "totalExamsTaken", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Non-PII public leaderboard projection",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "publicAlias": { "type": "string" },
+        "avatarId": { "type": "integer" },
+        "level": { "type": "integer" },
+        "totalXp": { "type": "integer" },
+        "totalGamesPlayed": { "type": "integer" },
+        "totalQuizzesTaken": { "type": "integer" },
+        "totalExamsTaken": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "publicAlias", "avatarId", "level", "totalXp", "totalGamesPlayed", "totalQuizzesTaken", "totalExamsTaken", "updatedAt"]
+    },
+    "UserSession": {
+      "title": "UserSession",
+      "description": "Device login session record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "osVersion": { "type": "string" },
+        "regionLabel": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sessionId", "deviceName", "osVersion", "regionLabel", "active", "createdAt", "updatedAt"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "User quiz attempt record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mode": { "type": "string" },
+        "categoryBn": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "totalQuestions": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "coinsEarned": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mode", "categoryBn", "difficulty", "totalQuestions", "correctCount", "xpEarned", "coinsEarned", "durationSec", "createdAt"]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Anti-duplicate online exam submission",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "examKey": { "type": "string" },
+        "examType": { "type": "string" },
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "totalQuestions": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "percentage": { "type": "number" },
+        "passed": { "type": "boolean" },
+        "xpEarned": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "certificateCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "examKey", "examType", "titleBn", "titleEn", "totalQuestions", "correctCount", "percentage", "passed", "xpEarned", "durationSec", "createdAt"]
+    },
+    "GameScore": {
+      "title": "GameScore",
+      "description": "Playable game session score",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "gameType": { "type": "string" },
+        "mapOrMode": { "type": "string" },
+        "score": { "type": "integer" },
+        "coinsCollected": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "stageReached": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "gameType", "mapOrMode", "score", "coinsCollected", "xpEarned", "stageReached", "durationSec", "createdAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "XP, virtual coin, and BDT wallet ledger entry",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "txCode": { "type": "string" },
+        "walletType": { "type": "string" },
+        "amount": { "type": "number" },
+        "direction": { "type": "string" },
+        "status": { "type": "string" },
+        "descriptionBn": { "type": "string" },
+        "descriptionEn": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "txCode", "walletType", "amount", "direction", "status", "descriptionBn", "descriptionEn", "createdAt"]
+    },
+    "AchievementProgress": {
+      "title": "AchievementProgress",
+      "description": "User achievement progress record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "achievementKey": { "type": "string" },
+        "unlocked": { "type": "boolean" },
+        "progress": { "type": "integer" },
+        "target": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "achievementKey", "unlocked", "progress", "target", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "In-app notification entry",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string" },
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyBn": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "titleBn", "titleEn", "bodyBn", "bodyEn", "read", "createdAt", "updatedAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "bKash, Nagad, or Bank withdrawal request",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "referenceCode": { "type": "string" },
+        "method": { "type": "string", "enum": ["BKASH", "NAGAD", "BANK"] },
+        "accountMasked": { "type": "string" },
+        "amountBdt": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW", "GATEWAY_CONFIRMED", "REJECTED"] },
+        "fraudStatus": { "type": "string" },
+        "note": { "type": "string" },
+        "gatewayTxId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "referenceCode", "method", "accountMasked", "amountBdt", "status", "fraudStatus", "note", "createdAt", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Referral verification record",
+      "type": "object",
+      "properties": {
+        "referrerUserId": { "type": "string" },
+        "referredUserId": { "type": "string" },
+        "referredUsername": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "rewardBdt": { "type": "number" },
+        "eligibilityNoteBn": { "type": "string" },
+        "eligibilityNoteEn": { "type": "string" },
+        "deviceSignature": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerUserId", "referredUserId", "referredUsername", "status", "rewardBdt", "eligibilityNoteBn", "eligibilityNoteEn", "deviceSignature", "createdAt", "updatedAt"]
+    },
+    "ReferralCodeIndex": {
+      "title": "ReferralCodeIndex",
+      "description": "Lookup index mapping referral code to owner userId",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "userId", "username", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User help and support ticket",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ticketCode": { "type": "string" },
+        "category": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_REVIEW", "RESOLVED"] },
+        "adminReply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ticketCode", "category", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Sponsor pool ledger or global reward config",
+      "type": "object",
+      "properties": {
+        "verifiedRevenueBdt": { "type": "number" },
+        "operatingExpenseBdt": { "type": "number" },
+        "availableBudgetBdt": { "type": "number" },
+        "pendingLiabilitiesBdt": { "type": "number" },
+        "paidOutBdt": { "type": "number" },
+        "lastSourceNote": { "type": "string" },
+        "referralRewardBdt": { "type": "number" },
+        "minWithdrawalBdt": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AdNetworkConfig": {
+      "title": "AdNetworkConfig",
+      "description": "Non-secret ad adapter configuration",
+      "type": "object",
+      "properties": {
+        "networkId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "testMode": { "type": "boolean" },
+        "publisherAppId": { "type": "string" },
+        "placementBannerId": { "type": "string" },
+        "placementRewardedId": { "type": "string" },
+        "consentRequired": { "type": "boolean" },
+        "approvalStatus": { "type": "string" },
+        "notes": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["networkId", "displayName", "enabled", "testMode", "publisherAppId", "placementBannerId", "placementRewardedId", "consentRequired", "approvalStatus", "notes", "updatedAt"]
+    },
+    "CustomQuizQuestion": {
+      "title": "CustomQuizQuestion",
+      "description": "Admin-published Bangla/English MCQ question",
+      "type": "object",
+      "properties": {
+        "categoryBn": { "type": "string" },
+        "categoryEn": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "questionBn": { "type": "string" },
+        "questionEn": { "type": "string" },
+        "optionA": { "type": "string" },
+        "optionB": { "type": "string" },
+        "optionC": { "type": "string" },
+        "optionD": { "type": "string" },
+        "correctIndex": { "type": "integer" },
+        "explanationBn": { "type": "string" },
+        "explanationEn": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryBn", "categoryEn", "difficulty", "questionBn", "questionEn", "optionA", "optionB", "optionC", "optionD", "correctIndex", "explanationBn", "explanationEn", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin action audit log",
+      "type": "object",
+      "properties": {
+        "actorUserId": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUserId", "actorRole", "action", "target", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin RBAC registry"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated user accounts and wallet balances"
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/UserSession" },
+      "description": "User device sessions"
+    },
+    "/users/{userId}/quiz_attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttempt" },
+      "description": "User quiz history"
+    },
+    "/users/{userId}/exam_results/{examKey}": {
+      "schema": { "$ref": "#/entities/ExamResult" },
+      "description": "Anti-duplicate user exam submissions"
+    },
+    "/users/{userId}/game_scores/{scoreId}": {
+      "schema": { "$ref": "#/entities/GameScore" },
+      "description": "User game scores"
+    },
+    "/users/{userId}/wallet_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "User reward wallet ledger"
+    },
+    "/users/{userId}/achievements/{achievementKey}": {
+      "schema": { "$ref": "#/entities/AchievementProgress" },
+      "description": "User achievement progress"
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "User notifications"
+    },
+    "/leaderboard_entries/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII leaderboard entries"
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Withdrawal requests for bKash, Nagad, and Bank"
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Referral verification records"
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeIndex" },
+      "description": "Unique referral code lookup index"
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "User support tickets"
+    },
+    "/platform_config/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Transparent sponsor pool and reward config"
+    },
+    "/ad_networks/{networkId}": {
+      "schema": { "$ref": "#/entities/AdNetworkConfig" },
+      "description": "Admin-managed ad network configuration"
+    },
+    "/custom_questions/{questionId}": {
+      "schema": { "$ref": "#/entities/CustomQuizQuestion" },
+      "description": "Admin-published Bangla quiz questions"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin audit log"
+    }
+  }
+}

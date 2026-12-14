@@ -64,4 +64,13 @@ class ExampleUnitTest {
         assertTrue(answerIndices.size >= 42)
         assertTrue(answerIndices.all { it in 0..3 })
     }
+
+    @Test
+    fun `secrets placeholder guard blocks unconfigured gateway and ad calls`() {
+        assertFalse(com.example.core.network.GatewayAndAdClients.isBkashConfigured())
+        assertFalse(com.example.core.network.GatewayAndAdClients.isNagadConfigured())
+        assertFalse(com.example.core.network.GatewayAndAdClients.isStartIoSecretConfigured())
+        assertFalse(com.example.core.network.GatewayAndAdClients.isAdsterraSecretConfigured())
+        assertEquals("", com.example.core.network.GatewayAndAdClients.configuredStartIoAppIdOrEmpty())
+    }
 }

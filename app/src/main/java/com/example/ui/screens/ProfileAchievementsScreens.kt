@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,8 +78,8 @@ fun UserProfileScreen(
             text = {
                 Text(
                     txt(
-                        "এটি আপনার স্থানীয় প্রোফাইল, সেশন এবং ওয়ালেট রেকর্ড স্থায়ীভাবে মুছে ফেলবে।",
-                        "This permanently deletes your on-device profile and session data."
+                        "এটি আপনার Cloud Firestore প্রোফাইল, সেশন এবং ওয়ালেট রেকর্ড স্থায়ীভাবে মুছে ফেলবে।",
+                        "This permanently deletes your Cloud Firestore profile, sessions, and wallet records."
                     )
                 )
             },
@@ -238,7 +239,7 @@ fun UserProfileScreen(
                         onClick = onLogout,
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("logout_btn")
                     ) {
-                        Icon(Icons.Default.Logout, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(txt("লগআউট করুন", "Sign Out"))
                     }
